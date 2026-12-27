@@ -235,7 +235,11 @@
 
     render(html, { tab: "home" });
 
-    loadStats().then(function () { refreshTiles(); });
+    loadStats().then(function () {
+      refreshTiles();
+      var sb = q("#statband b");
+      if (sb && S.stats) sb.textContent = nf(S.stats.craftsmen);
+    });
     loadConfig().then(function () {
       var el = q("#statband b"); if (el && S.stats) el.textContent = nf(S.stats.craftsmen);
     });
