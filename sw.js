@@ -1,5 +1,5 @@
 /* صنايعي — service worker */
-var CACHE = 'san-v4';
+var CACHE = 'san-v5';
 var SHELL = ['./','./index.html','./styles.css','./app.js','./data.js','./config.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 
 self.addEventListener('install', function(e){
@@ -28,7 +28,22 @@ self.addEventListener('fetch', function(e){
   }
   if (url.origin !== location.origin) return;
 
-  /* ملفات الموقع: هات من الكاش بسرعة وحدّثه في الخلفية (stale-while-revalidate) */
+  /* ملفات الكود: هات من الشبكة الأول عشان أي تحديث يبان فورًا، والكاش احتياطي */
+  var netFirst = /(\/index\.html|\/app\.js|\/data\.js|\/config\.js|\/styles\.css)$/.test(url.pathname) || /\/$/.test(url.pathname);
+  if (netFirst) {
+    e.respondWith(fetch(req).then(function (res) {
+      if (res && res.status === 200) {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); });
+      }
+      return res;
+    }).catch(function () {
+      return caches.match(req).then(function (hit) { return hit || caches.match('./index.html'); });
+    }));
+    return;
+  }
+
+  /* باقي الملفات: من الكاش بسرعة وحدّثه في الخلفية */
   e.respondWith(caches.match(req).then(function(hit){
     var net = fetch(req).then(function(res){
       if (res && res.status === 200 && res.type === 'basic') {
