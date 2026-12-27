@@ -595,8 +595,16 @@
   /* ---------------- لوحة الإدارة ---------------- */
   function pinGate(msg) {
     document.title = "الإدارة — " + NAME;
+    render('<div class="sec"><div class="skel" style="height:120px"></div></div>', { noTabs: true });
+    loadConfig().then(function (cfg) {
+      var isSet = !!(cfg && (cfg.pin_set === true || cfg.pin_set === "true"));
+      if (isSet) pinLogin(msg); else pinCreate(msg);
+    });
+  }
+
+  function pinLogin(msg) {
     render('<div class="pin-gate"><div class="mark">ص</div><h1>لوحة الإدارة</h1>' +
-      "<p>ادخل الرقم السري عشان تدير الموقع.</p>" +
+      "<p>ادخل الرقم السري بتاعك.</p>" +
       '<form id="pin-form"><input name="pin" inputmode="numeric" autocomplete="off" placeholder="••••••" style="text-align:center">' +
       '<div id="pin-err">' + (msg ? '<p class="err">' + esc(msg) + "</p>" : "") + "</div>" +
       '<button class="btn dark" type="submit" style="margin-top:12px">دخول</button></form>' +
@@ -619,6 +627,29 @@
         btn.disabled = false; btn.textContent = "دخول";
         q("#pin-err").innerHTML = '<p class="err">مش قادر أتصل بالسيرفر</p>';
       });
+    });
+  }
+
+  function pinCreate(msg) {
+    render('<div class="pin-gate"><div class="mark">ص</div><h1>اختار رقمك السري</h1>' +
+      "<p>أول مرة تفتح الإدارة، حدد رقم سري ليك انت. مش بنخزنه زي ما هو، وبنقدر نغيره بعدين من الإعدادات.</p>" +
+      '<form id="pin-new"><input name="pin" inputmode="numeric" autocomplete="off" placeholder="رقم سري جديد (٦ أرقام أو أكتر)" style="text-align:center">' +
+      '<div style="height:8px"></div><input name="pin2" inputmode="numeric" autocomplete="off" placeholder="أكده تاني" style="text-align:center">' +
+      '<div id="pin-err">' + (msg ? '<p class="err">' + esc(msg) + "</p>" : "") + "</div>" +
+      '<button class="btn dark" type="submit" style="margin-top:12px">حفظ ودخول</button></form>' +
+      '<div style="height:12px"></div><a class="btn ghost" href="#/">رجوع للموقع</a></div>', { noTabs: true });
+    q("#pin-new").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var f = e.target, a = f.pin.value.trim(), b = f.pin2.value.trim(), btn = f.querySelector("button");
+      if (a.length < 6) { q("#pin-err").innerHTML = '<p class="err">الرقم لازم ٦ أرقام على الأقل</p>'; return; }
+      if (a !== b) { q("#pin-err").innerHTML = '<p class="err">الرقمين مش زي بعض</p>'; return; }
+      btn.disabled = true; btn.textContent = "بيتحفظ…";
+      rpc("san_admin_pin_set", { new_pin: a, old_pin: null }).then(function (d) {
+        if (!d || !d.ok) { btn.disabled = false; btn.textContent = "حفظ ودخول"; q("#pin-err").innerHTML = '<p class="err">مش قادر أحفظ الرقم</p>'; return; }
+        S.pin = a; sessionStorage.setItem("san_pin", a); S.cfg = null;
+        try { localStorage.removeItem("san_cfg"); } catch (err) { }
+        loadAdmin();
+      }).catch(function () { btn.disabled = false; btn.textContent = "حفظ ودخول"; q("#pin-err").innerHTML = '<p class="err">مش قادر أحفظ الرقم</p>'; });
     });
   }
 
@@ -722,7 +753,10 @@
           return '<label class="field"><span>' + f[1] + '</span><input name="set_' + f[0] + '" value="' + esc(st[f[0]] || "") + '" inputmode="numeric"></label>';
         }).join("") +
         '<button class="btn dark" id="save-settings">حفظ الأرقام</button></div>' +
-        '<div class="note" style="margin-top:12px">الرقم السري بيتغير من قاعدة البيانات فقط، ومحدش بيشوفه من الموقع.</div>';
+        '<div class="acard" style="margin-top:12px"><h4 style="margin:0 0 10px">الرقم السري</h4>' +
+        '<label class="field"><span>الرقم الحالي</span><input name="pin_old" inputmode="numeric" autocomplete="off"></label>' +
+        '<label class="field"><span>الرقم الجديد</span><input name="pin_new" inputmode="numeric" autocomplete="off"></label>' +
+        '<button class="btn ghost" id="change-pin">تغيير الرقم السري</button></div>';
     }
 
     render('<div class="phead" style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
@@ -781,6 +815,14 @@
     });
     qa("[data-oconf]").forEach(function (b) {
       b.addEventListener("click", function () { adminAct("san_admin_confirm_order", { pin: S.pin, oid: b.getAttribute("data-oconf") }, "اتأكد الدفع"); });
+    });
+    var cp = q("#change-pin"); if (cp) cp.addEventListener("click", function () {
+      var o = q("[name=pin_old]").value.trim(), n = q("[name=pin_new]").value.trim();
+      if (n.length < 6) { toast("الرقم الجديد لازم ٦ أرقام على الأقل", true); return; }
+      rpc("san_admin_pin_set", { new_pin: n, old_pin: o }).then(function (d) {
+        if (d && d.ok) { S.pin = n; sessionStorage.setItem("san_pin", n); toast("اتغير الرقم السري"); }
+        else toast(d && d.error === "old_pin" ? "الرقم الحالي غلط" : "مش قادر أغيّر الرقم", true);
+      }).catch(function () { toast("مش قادر أغيّر الرقم", true); });
     });
     var ss = q("#save-settings"); if (ss) ss.addEventListener("click", function () {
       var keys = ["free_requests", "credit_qty", "credit_price", "featured_price", "featured_days", "pay_number"];
