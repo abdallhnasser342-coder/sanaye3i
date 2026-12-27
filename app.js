@@ -148,7 +148,8 @@
     return '<div class="foot">' +
       '<div class="brandrow"><span class="mark" style="width:26px;height:26px;border-radius:9px;background:linear-gradient(135deg,#f0a03c,#e5612a);display:grid;place-items:center;color:#fff;font-size:14px;font-weight:900">ص</span>' + esc(NAME) + "</div>" +
       '<div style="margin-bottom:10px">دليل الصنايعية في مصر — شغل نضيف وسعر واضح</div>' +
-      '<div><a href="#/how">كيف بيشتغل</a><a href="#/join">انضم كصنايعي</a><a href="#/admin">إدارة</a></div>' +
+      '<div><a href="#/how">كيف بيشتغل</a><a href="#/join">انضم كصنايعي</a><a href="#/my">طلبي</a><a href="#/admin">إدارة</a></div>' +
+      '<div style="margin-top:10px;font-size:12.5px">محتاج مساعدة؟ <a href="https://wa.me/201208485732" target="_blank" rel="noopener" style="color:#c94d1b;font-weight:800">كلّمنا على واتساب</a></div>' +
       "</div>";
   }
   function render(html, opts) {
@@ -208,8 +209,9 @@
       '<div class="hero"><span class="glow"></span>' +
       '<span class="eyebrow">' + nf(TRADES.length) + " حرفة · القاهرة والجيزة والقليوبية</span>" +
       "<h1>لاقي صنايعي شاطر<br>جنب بيتك في دقايق</h1>" +
-      "<p>اختار الحرفة والمنطقة، شوف الصنايعية وتقييماتهم، وابعت طلبك في دقيقة.</p></div>" +
+      "<p>انشر طلبك مرة واحدة، والصنايعية في قسمك يبعتوا لك عروض بأسعارهم، وانت تختار.</p></div>" +
       searchCard() +
+      '<div style="text-align:center;margin:10px 14px 0"><a href="#/my" style="font-size:13px;font-weight:800;color:#c94d1b;text-decoration:none">عندك طلب منشور؟ افتحه بالكود</a></div>' +
       '<div class="sec"><div class="sec-h"><h2>أشهر الحرف</h2><a href="#/trades">كل الأقسام</a></div>' +
       '<div class="tgrid">' + ["najjar", "sabak", "kahraba", "naqash", "takyif", "haddad"].map(function (s) { var t = trade(s); return t ? tileHTML(t) : ""; }).join("") + "</div></div>" +
       '<div class="statband" id="statband">' +
@@ -715,6 +717,7 @@
             (r.chosen_offer === null ? '<div class="acts"><button class="btn sm dark" data-pick="' + o.id + '">اختار الصنايعي ده</button></div>' : "") +
             "</div>";
         }).join("") + "</div>" : '<div class="empty"><b>لسه مفيش عروض</b>الصنايعية بيشوفوا طلبك دلوقتي — افتح الصفحة تاني بعد شوية.</div>') + "</div>" +
+        ((r.status === "open" || r.status === "offers") ? '<div class="sec"><button class="btn ghost" id="cancel-req">إلغاء الطلب</button></div>' : "") +
         (chosen ? '<div class="sec"><div class="pcard" style="margin:0"><div class="sec-h"><h2>بيانات التواصل</h2></div>' +
           '<p class="bio" style="margin:0 0 10px">' + esc(chosen.name) + " — " + (chosen.price ? nf(chosen.price) + " جنيه" : "سعر بالاتفاق") + "</p>" +
           '<div id="contact-box"></div>' +
@@ -751,6 +754,12 @@
         });
       });
 
+      var cn = q("#cancel-req");
+      if (cn) cn.addEventListener("click", function () {
+        rpc("san_cancel_request", { p_phone: phone, p_code: code }).then(function (cd) {
+          if (cd && cd.ok) { toast("اتلغى الطلب"); viewMy(P); } else toast("مش قادر ألغي", true);
+        });
+      });
       var doneBtn = q("#done-btn");
       if (doneBtn) doneBtn.addEventListener("click", function () {
         rpc("san_mark_done", { p_phone: phone, p_code: code }).then(function (dd) {
@@ -819,7 +828,8 @@
     var head = '<div class="phead" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">' +
       '<div><h1 style="font-size:20px">' + esc(me.name) + "</h1>" +
       "<p>" + tradeIcon(me.trade_slug) + " " + esc(tradeName(me.trade_slug)) + " · " + esc(me.area || "") + " " + badge + "</p></div>" +
-      '<button class="btn sm ghost" id="lo">خروج</button></div>' +
+      '<div style="display:flex;gap:6px"><a class="btn sm ghost" href="#/c/' + me.id + '">صفحتي</a>' +
+      '<button class="btn sm ghost" id="lo">خروج</button></div></div>' +
       '<div class="statband" style="margin-top:4px"><div><b>' + nf(me.credits || 0) + "</b><span>رصيد عروض</span></div>" +
       "<div><b>" + (me.rating ? Number(me.rating).toFixed(1) : "—") + "</b><span>تقييمك</span></div>" +
       "<div><b>" + nf(me.reviews_count || 0) + "</b><span>عدد التقييمات</span></div></div>" +
@@ -891,9 +901,19 @@
         return '<div class="acard"><div class="hd"><div><h4>' + (o.price ? nf(o.price) + " جنيه" : "بالاتفاق") + " · " + esc(o.request_area || "") + "</h4>" +
           '<div class="sm">' + ago(o.created_at) + " · طلب: " + esc(String(o.request_details || "").slice(0, 60)) + "…</div></div>" +
           '<span class="chip' + (o.status === "chosen" || o.status === "done" ? " accent" : "") + '">' + st + "</span></div>" +
-          (o.status === "chosen" ? '<div class="sm" style="margin-top:8px">العميل اختارك — هو معاه رقمك وهيكلمك.</div>' : "") + "</div>";
+          (o.status === "chosen" ? '<div class="sm" style="margin-top:8px">العميل اختارك — هو معاه رقمك وهيكلمك.</div>' : "") +
+          (o.status === "sent" ? '<div class="acts"><button class="btn sm ghost" data-withdraw="' + o.id + '">اسحب العرض وارجّع الرصيد</button></div>' : "") + "</div>";
       }).join("") : '<div class="empty"><b>لسه مبعتتش عروض</b>افتح «طلبات مفتوحة» وابعت أول عرض.</div>';
     }
+
+    qa("[data-withdraw]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        rpc("san_withdraw_offer", { p_token: tok(), p_offer: b.getAttribute("data-withdraw") }).then(function (d) {
+          if (d && d.ok) { toast("اتسحب — رصيدك: " + nf(d.credits)); viewWork(); }
+          else toast("مش قادر أسحب العرض", true);
+        });
+      });
+    });
 
     if (tab === "credits") {
       var cfg = S.cfg || {};
@@ -1078,6 +1098,7 @@
           (c.status === "approved" ? '<button class="btn sm flat" data-feature="' + c.id + '">' + (feat ? "شيل التمييز" : "تمييز شهر") + "</button>" : "") +
           '<button class="btn sm red" data-del="' + c.id + '">حذف</button>' +
           '<button class="btn sm ghost" data-ban="' + c.id + '" data-banned="' + (c.status === "banned" ? "1" : "0") + '">' + (c.status === "banned" ? "رجّع الحساب" : "إيقاف") + "</button>" +
+          '<button class="btn sm flat" data-resetpin="' + c.id + '">رقم سري جديد</button>' +
           "</div></div>";
       }).join("") : '<div class="empty"><b>مفيش حد هنا</b></div>';
     }
@@ -1212,6 +1233,13 @@
         var ban = b.getAttribute("data-banned") !== "1";
         if (ban && !confirm("توقف الحساب؟ هيختفي من الموقع ومش هيقدر يدخل.")) return;
         adminAct("san_admin_ban", { p_pin: S.pin, p_cid: b.getAttribute("data-ban"), p_ban: ban }, ban ? "اتوقف الحساب" : "اتفتح الحساب");
+      });
+    });
+    qa("[data-resetpin]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var np = prompt("اكتب رقم سري جديد للصنايعي (٤ أرقام على الأقل)");
+        if (!np || np.length < 4) return;
+        adminAct("san_admin_reset_pin", { p_pin: S.pin, p_cid: b.getAttribute("data-resetpin"), p_new: np }, "اتغير الرقم السري");
       });
     });
     var ss = q("#save-settings"); if (ss) ss.addEventListener("click", function () {
