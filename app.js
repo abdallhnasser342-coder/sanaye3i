@@ -213,7 +213,7 @@
       '<div class="sec"><div class="sec-h"><h2>أشهر الحرف</h2><a href="#/trades">كل الأقسام</a></div>' +
       '<div class="tgrid">' + ["najjar", "sabak", "kahraba", "naqash", "takyif", "haddad"].map(function (s) { var t = trade(s); return t ? tileHTML(t) : ""; }).join("") + "</div></div>" +
       '<div class="statband" id="statband">' +
-      '<div><b>' + nf(S.stats ? S.stats.craftsmen : "…") + "</b><span>صنايعي مسجّل</span></div>" +
+      '<div><b>' + (S.stats ? nf(S.stats.craftsmen) : "—") + "</b><span>صنايعي مسجّل</span></div>" +
       "<div><b>" + nf(TRADES.length) + "</b><span>حرفة وقسم</span></div>" +
       "<div><b>" + nf(AREA_FLAT.length) + "</b><span>منطقة</span></div></div>" +
       '<div class="sec"><div class="sec-h"><h2>أحدث الصنايعية</h2><a href="#/search">شوف الكل</a></div>' +
@@ -404,16 +404,13 @@
         err.innerHTML = ""; btn.disabled = true; btn.textContent = "بيتبعت…";
         rest("/san_requests", {
           method: "POST",
-          headers: { Prefer: "return=representation" },
           body: {
             craftsman_id: c.id, trade_slug: c.trade_slug, customer_name: name, customer_phone: phone,
             area: f.area.value, details: details, when_text: when, status: "new", counted: false
           }
-        }).then(function (r) {
-          var rid = (r && r[0] && r[0].id) ? String(r[0].id).slice(0, 8) : "";
+        }).then(function () {
           render('<div class="ok-wrap"><div class="big">✓</div><h1>طلبك وصل</h1>' +
             "<p>بعتناه لـ" + esc(c.name) + ". هيتواصل معاك على " + esc(phone) + " في أقرب وقت. السعر بيتفق عليه بينكم.</p>" +
-            (rid ? '<div class="chip" style="margin-bottom:18px">رقم الطلب: ' + esc(rid) + "</div>" : "") +
             '<a class="btn" href="#/c/' + c.id + '" style="max-width:280px;margin:0 auto">رجوع للبروفايل</a>' +
             '<div style="height:10px"></div><a class="btn ghost" href="#/" style="max-width:280px;margin:0 auto">الرئيسية</a></div>', { noTabs: true });
         }).catch(function () {
@@ -478,7 +475,6 @@
         var photos = urls.filter(Boolean);
         return rest("/san_craftsmen", {
           method: "POST",
-          headers: { Prefer: "return=representation" },
           body: {
             name: name, trade_slug: f.trade.value, area: area, phone: phone,
             years: years, bio: bio, photos: photos, status: "pending", is_demo: false
