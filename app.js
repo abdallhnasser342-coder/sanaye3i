@@ -681,6 +681,7 @@
       }).then(function (d) {
         if (!d || !d.ok) throw new Error((d && d.error) || "fail");
         try { localStorage.setItem("san_my", JSON.stringify({ phone: phone, code: d.code })); } catch (x) { }
+        notifyCraftsmen(d.code);
         render('<div class="ok-wrap"><div class="big">✓</div><h1>طلبك اتنشر</h1>' +
           "<p>الصنايعية في القسم هيشوفوا الطلب ويبعتوا عروض. احتفظ بالكود ده عشان تفتح الطلب وتشوف العروض.</p>" +
           '<div style="font-size:30px;font-weight:900;letter-spacing:5px;background:#fff;border:1.5px dashed #e3c9a8;border-radius:16px;padding:14px;margin:0 auto 16px;max-width:260px">' + esc(d.code) + "</div>" +
@@ -917,9 +918,10 @@
       '<div class="sec" style="padding-top:6px" id="wt-body"><div class="skel" style="height:100px"></div></div>';
     render(head, { noTabs: true });
 
+    if ("Notification" in window && Notification.permission === "granted") pushSetup();
     var nb = q("#notif-on");
     if (nb) nb.addEventListener("click", function () {
-      try { Notification.requestPermission().then(function (r) { if (r === "granted") { toast("تمام — هنبّهك على الطلبات الجديدة"); viewWork(); } }); } catch (e) { toast("مش قادر أشغل التنبيهات", true); }
+      try { Notification.requestPermission().then(function (r) { if (r === "granted") { toast("تمام — هنبّهك على الطلبات الجديدة"); pushSetup(); viewWork(); } }); } catch (e) { toast("مش قادر أشغل التنبيهات", true); }
     });
     q("#lo").addEventListener("click", function () {
       localStorage.removeItem("san_tok");
@@ -1400,6 +1402,38 @@
       chain.then(function () { toast("اتحفظت الأرقام"); loadAdmin(); })
         .catch(function () { ss.disabled = false; ss.textContent = "حفظ الأرقام"; toast("مش قادر أحفظ", true); });
     });
+  }
+
+  /* ---------------- تنبيهات Push ---------------- */
+  var PUSH_PUB = "BAQaZeB2OCwkInwirxbRpGuowOiEckuVuMl432yhMWKwNBOoGZorB52t-Qshm9v8J7cTOpbx5MZh-lit1BkvNSI";
+  function urlB64ToUint8Array(b64) {
+    var pad = new Array(((4 - b64.length % 4) % 4) + 1).join("=");
+    var s2 = (b64 + pad).replace(/-/g, "+").replace(/_/g, "/");
+    var raw = atob(s2), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; ++i) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function pushSetup() {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !tok()) return;
+    navigator.serviceWorker.register("./sw-push.js").then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (sub) {
+        if (sub) return sub;
+        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(PUSH_PUB) });
+      });
+    }).then(function (sub) {
+      var j = sub.toJSON();
+      return rpc("san_push_save", { p_token: tok(), p_endpoint: sub.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+    }).catch(function () { });
+  }
+  function notifyCraftsmen(code) {
+    if (!code) return;
+    try {
+      fetch(SB + "/functions/v1/san-push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: KEY, Authorization: "Bearer " + KEY },
+        body: JSON.stringify({ code: code })
+      }).catch(function () { });
+    } catch (e) { }
   }
 
   /* ---------------- تثبيت التطبيق ---------------- */
