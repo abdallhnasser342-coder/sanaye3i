@@ -492,9 +492,15 @@
           if (!d || !d.ok) throw new Error(d && d.error ? d.error : "fail");
           return d;
         });
-      }).then(function () {
+      }).then(function (d0) {
+        var vcode = (d0 && d0.verify_code) ? d0.verify_code : "";
         render('<div class="ok-wrap"><div class="big">✓</div><h1>طلبك وصل للإدارة</h1>' +
           "<p>هنراجع حسابك ونفعّله، وبعدها اسمك يظهر في قسم " + esc(tradeLabel) + ".</p>" +
+          (vcode ? '<div class="pcard" style="margin:0 auto 16px;max-width:340px;text-align:right">' +
+            "<b style='display:block;margin-bottom:6px'>خطوة أخيرة: وثّق رقمك</b>" +
+            "<p class='hint' style='margin:0 0 10px'>ابعت واتساب من رقمك على 01208485732 وفيه الكود ده. ده اللي بيخلي العميل يثق إنك حقيقي، ومش بيكلفك حاجة.</p>" +
+            '<div style="font-size:24px;font-weight:900;letter-spacing:4px;text-align:center;background:#fdf7ee;border-radius:12px;padding:10px;margin-bottom:10px">' + esc(vcode) + "</div>" +
+            '<a class="btn green" href="https://wa.me/201208485732?text=' + encodeURIComponent("كود توثيق حسابي في صنايعي: " + vcode) + '" target="_blank" rel="noopener">ابعت الكود على واتساب</a></div>' : "") +
           '<div class="note" style="text-align:right;max-width:320px;margin:0 auto 18px">هنكلمك على ' + esc(phone) + " لو محتاجين أي حاجة.</div>" +
           '<a class="btn" href="#/" style="max-width:280px;margin:0 auto">الرئيسية</a></div>', { noTabs: true });
       }).catch(function (ex) {
@@ -629,6 +635,7 @@
       '<label class="field"><span>تفاصيل الشغل</span><textarea name="details" required placeholder="اكتب: ايه الشغل، المقاسات أو العدد، وأي حاجة مهمة"></textarea></label>' +
       '<label class="field"><span>اسمك (مش بيظهر للصنايعية)</span><input name="name" placeholder="اسمك الأول"></label>' +
       '<label class="field"><span>رقم موبايلك</span><input name="phone" required inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+      '<label class="field"><span>رقم سري للطلب (٤ أرقام)</span><input name="pin" required inputmode="numeric" placeholder="بترجع بيه للطلب لو ضاع الكود"></label>' +
       '<div class="note">رقمك بيوصل للإدارة، وبيظهر بس للصنايعي اللي تختاره انت.</div>' +
       '<div id="new-err"></div>' +
       '<button class="btn" type="submit" style="margin-top:12px">انشر الطلب</button></form></div>';
@@ -651,9 +658,11 @@
       if (details.length < 10) { err.innerHTML = '<p class="err">اكتب تفاصيل الشغل شوية أكتر</p>'; return; }
       if (!f.area.value || f.area.value === "أخرى") { err.innerHTML = '<p class="err">اختار المنطقة من القايمة</p>'; return; }
       err.innerHTML = ""; btn.disabled = true; btn.textContent = "بيتنشر…";
+      var apin = (f.pin.value || "").trim();
+      if (apin.length < 4) { err.innerHTML = '<p class="err">اختار رقم سري ٤ أرقام للطلب</p>'; return; }
       rpc("san_post_request", {
         p_trade: f.trade.value, p_area: f.area.value, p_when: when, p_budget: f.budget.value.trim(),
-        p_details: details, p_phone: phone, p_name: f.name.value.trim()
+        p_details: details, p_phone: phone, p_name: f.name.value.trim(), p_access_pin: apin
       }).then(function (d) {
         if (!d || !d.ok) throw new Error((d && d.error) || "fail");
         try { localStorage.setItem("san_my", JSON.stringify({ phone: phone, code: d.code })); } catch (x) { }
@@ -682,7 +691,28 @@
         '<div class="sec"><form id="my-form" class="pcard" style="margin:0">' +
         '<label class="field"><span>رقم الموبايل</span><input name="phone" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
         '<label class="field"><span>كود الطلب</span><input name="code" placeholder="مثال: A1B2C3" style="letter-spacing:3px"></label>' +
-        '<button class="btn" type="submit">افتح الطلب</button></form></div>', { noTabs: true });
+        '<button class="btn" type="submit">افتح الطلب</button></form>' +
+        '<div class="sec-h" style="margin-top:18px"><h2 style="font-size:15px">ضاع الكود؟</h2></div>' +
+        '<form id="lost-form" class="pcard" style="margin:0">' +
+        '<label class="field"><span>رقم موبايلك</span><input name="phone" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+        '<label class="field"><span>الرقم السري اللي حطيته للطلب</span><input name="pin" inputmode="numeric" placeholder="٤ أرقام"></label>' +
+        '<div id="lost-err"></div><button class="btn ghost" type="submit">هات طلباتي</button></form>' +
+        '<div id="lost-list" style="margin-top:12px"></div></div>', { noTabs: true });
+      q("#lost-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var f = e.target, box = q("#lost-list");
+        box.innerHTML = '<div class="skel" style="height:60px"></div>';
+        rpc("san_requests_by_phone", { p_phone: f.phone.value.trim(), p_pin: f.pin.value.trim() }).then(function (d) {
+          var rs = (d && d.requests) || [];
+          if (!rs.length) { box.innerHTML = '<div class="empty"><b>مفيش طلبات بالرقم والرقم السري دول</b>جرب تتأكد منهم.</div>'; return; }
+          box.innerHTML = '<div class="list">' + rs.map(function (r) {
+            return '<a class="ccard" href="#/my?code=' + encodeURIComponent(r.code) + "&phone=" + encodeURIComponent(f.phone.value.trim()) + '">' +
+              '<div class="body"><h3>' + tradeIcon(r.trade_slug) + " " + esc(tradeName(r.trade_slug)) + "</h3>" +
+              '<div class="meta"><span>' + esc(r.area || "") + "</span><span class='dot'></span><span>" + ago(r.created_at) + "</span></div></div>" +
+              '<span class="chip">' + esc(r.code) + "</span></a>";
+          }).join("") + "</div>";
+        }).catch(function () { box.innerHTML = '<div class="empty"><b>مش قادر أجيب الطلبات</b>جرب تاني.</div>'; });
+      });
       q("#my-form").addEventListener("submit", function (e) {
         e.preventDefault();
         var f = e.target;
@@ -833,7 +863,8 @@
       '<div class="statband" style="margin-top:4px"><div><b>' + nf(me.credits || 0) + "</b><span>رصيد عروض</span></div>" +
       "<div><b>" + (me.rating ? Number(me.rating).toFixed(1) : "—") + "</b><span>تقييمك</span></div>" +
       "<div><b>" + nf(me.reviews_count || 0) + "</b><span>عدد التقييمات</span></div></div>" +
-      '<div class="abar">' + [["req", "طلبات مفتوحة"], ["offers", "عروضي"], ["credits", "الرصيد"]].map(function (t) {
+      (me.verified === false ? '<div class="note" style="margin:10px 14px 0">رقمك لسه متوثّقش. ابعت واتساب من رقمك على 01208485732 وفيه الكود: <b>' + esc(me.verify_code || "—") + '</b> — <a href="https://wa.me/201208485732?text=' + encodeURIComponent("كود توثيق حسابي في صنايعي: " + (me.verify_code || "")) + '" target="_blank" rel="noopener" style="font-weight:800">ابعت دلوقتي</a></div>' : "") +
+      '<div class="abar">' + [["req", "طلبات مفتوحة"], ["offers", "عروضي"], ["credits", "الرصيد"], ["edit", "بياناتي"]].map(function (t) {
         return '<button data-wt="' + t[0] + '" class="' + (tab === t[0] ? "on" : "") + '">' + t[1] + "</button>";
       }).join("") + "</div>" +
       '<div class="sec" style="padding-top:6px" id="wt-body"><div class="skel" style="height:100px"></div></div>';
@@ -914,6 +945,34 @@
         });
       });
     });
+
+    if (tab === "edit") {
+      body.innerHTML = '<div class="acard"><h4 style="margin:0 0 10px">بياناتي</h4>' +
+        '<label class="field"><span>الاسم</span><input name="e_name" value="' + esc(me.name) + '"></label>' +
+        '<label class="field"><span>المنطقة</span><select name="e_area">' + areaOptions(me.area || "") + "</select></label>" +
+        '<label class="field"><span>سنين الخبرة</span><input name="e_years" inputmode="numeric" value="' + esc(me.years || me.years === 0 ? me.years : "") + '"></label>' +
+        '<label class="field"><span>تكلم عن شغلك</span><textarea name="e_bio">' + esc(me.bio || "") + "</textarea></label>" +
+        '<label class="field"><span>صور جديدة من شغلك (لحد 3)</span><input type="file" name="e_photos" accept="image/*" multiple></label>' +
+        '<div class="note" style="margin-bottom:10px">تغيير الاسم أو الصور بيرجع حسابك للمراجعة قبل ما يظهر تاني.</div>' +
+        '<button class="btn dark" id="save-profile">حفظ التعديلات</button></div>';
+      q("#save-profile").addEventListener("click", function () {
+        var nm = q("[name=e_name]").value.trim();
+        var ar = q("[name=e_area]").value;
+        var yr = parseInt(q("[name=e_years]").value || "0", 10) || 0;
+        var bio = q("[name=e_bio]").value.trim();
+        var files = Array.prototype.slice.call(q("[name=e_photos]").files || [], 0).slice(0, 3);
+        var btn = q("#save-profile"); btn.disabled = true; btn.textContent = "بيتحفظ…";
+        Promise.all(files.map(uploadPhoto)).then(function (urls) {
+          var photos = urls.filter(Boolean);
+          return rpc("san_update_profile", { p_token: tok(), p_name: nm, p_area: ar, p_bio: bio, p_years: yr, p_photos: photos });
+        }).then(function (d) {
+          if (d && d.ok) {
+            toast(d.needs_review ? "اتحفظ — هيرجع للمراجعة قبل ما يظهر" : "اتحفظ");
+            viewWork();
+          } else { btn.disabled = false; btn.textContent = "حفظ التعديلات"; toast("مش قادر أحفظ", true); }
+        }).catch(function () { btn.disabled = false; btn.textContent = "حفظ التعديلات"; toast("مش قادر أحفظ", true); });
+      });
+    }
 
     if (tab === "credits") {
       var cfg = S.cfg || {};
@@ -1074,7 +1133,9 @@
           return "<tr><td>" + c.icon + " " + esc(c.name) + "</td><td>" + nf(c.approved) + "</td><td>" + nf(c.pending) + "</td><td>" + nf(c.requests) + "</td></tr>";
         }).join("") + "</table>" +
         '<div style="height:12px"></div>' +
-        '<button class="btn ghost" id="del-demo">حذف الحسابات التجريبية (' + nf(cs.filter(function (c) { return c.is_demo; }).length) + ")</button>";
+        '<button class="btn ghost" id="del-demo">حذف الحسابات التجريبية (' + nf(cs.filter(function (c) { return c.is_demo; }).length) + ")</button>" +
+        '<div style="height:10px"></div>' +
+        '<a class="btn dark" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent("صنايعي: فيه " + nf(rs.filter(function (r) { return r.status === "open" || r.status === "offers"; }).length) + " طلب شغل مفتوح دلوقتي. ادخل حسابك: https://abdallhnasser342-coder.github.io/sanaye3i/#/work") + '">إشعار الصنايعية بطلبات اليوم (واتساب)</a>';
     }
 
     if (S.atab === "craftsmen") {
@@ -1099,6 +1160,7 @@
           '<button class="btn sm red" data-del="' + c.id + '">حذف</button>' +
           '<button class="btn sm ghost" data-ban="' + c.id + '" data-banned="' + (c.status === "banned" ? "1" : "0") + '">' + (c.status === "banned" ? "رجّع الحساب" : "إيقاف") + "</button>" +
           '<button class="btn sm flat" data-resetpin="' + c.id + '">رقم سري جديد</button>' +
+          (c.verified ? "" : '<button class="btn sm green" data-verify="' + c.id + '">أكّد الرقم (' + esc(c.verify_code || "") + ')</button>') +
           "</div></div>";
       }).join("") : '<div class="empty"><b>مفيش حد هنا</b></div>';
     }
@@ -1233,6 +1295,11 @@
         var ban = b.getAttribute("data-banned") !== "1";
         if (ban && !confirm("توقف الحساب؟ هيختفي من الموقع ومش هيقدر يدخل.")) return;
         adminAct("san_admin_ban", { p_pin: S.pin, p_cid: b.getAttribute("data-ban"), p_ban: ban }, ban ? "اتوقف الحساب" : "اتفتح الحساب");
+      });
+    });
+    qa("[data-verify]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        adminAct("san_admin_verify", { p_pin: S.pin, p_cid: b.getAttribute("data-verify") }, "اتوثّق الرقم");
       });
     });
     qa("[data-resetpin]").forEach(function (b) {
