@@ -148,7 +148,8 @@
     return '<div class="foot">' +
       '<div class="brandrow"><span class="mark" style="width:26px;height:26px;border-radius:9px;background:linear-gradient(135deg,#f0a03c,#e5612a);display:grid;place-items:center;color:#fff;font-size:14px;font-weight:900">ص</span>' + esc(NAME) + "</div>" +
       '<div style="margin-bottom:10px">دليل الصنايعية في مصر — شغل نضيف وسعر واضح</div>' +
-      '<div><a href="#/how">كيف بيشتغل</a><a href="#/join">انضم كصنايعي</a><a href="#/my">طلبي</a><a href="#/admin">إدارة</a></div>' +
+      '<div><a href="#/how">كيف بيشتغل</a><a href="#/join">انضم كصنايعي</a><a href="#/my">طلبي</a><a href="#/admin">إدارة</a><a href="#/terms">الشروط</a><a href="#/privacy">الخصوصية</a></div>' +
+      '<button class="btn ghost" id="install-btn" style="display:none;margin-top:10px">ثبّت التطبيق على شاشتك</button>' +
       '<div style="margin-top:10px;font-size:12.5px">محتاج مساعدة؟ <a href="https://wa.me/201208485732" target="_blank" rel="noopener" style="color:#c94d1b;font-weight:800">كلّمنا على واتساب</a></div>' +
       "</div>";
   }
@@ -158,6 +159,8 @@
     app.className = opts.noTabs ? "no-tabs" : "";
     app.innerHTML = (opts.bare ? "" : header()) + '<div class="wrap">' + html + "</div>" + (opts.bare ? "" : footer());
     q("#tabbar").innerHTML = opts.noTabs ? "" : tabbarHTML(opts.tab);
+    var ib = q("#install-btn");
+    if (ib) { if (window.__sanInstall) ib.style.display = "inline-flex"; ib.addEventListener("click", function () { installApp(); }); }
     window.scrollTo(0, 0);
   }
   function setTab(t) { q("#tabbar").innerHTML = tabbarHTML(t); }
@@ -283,15 +286,17 @@
   function viewTrade(slug, params) {
     var t = trade(slug);
     if (!t) { location.hash = "#/trades"; return; }
-    document.title = t.name + " — " + NAME;
     var area = params.get("area") || "";
+    document.title = (area ? area + " — " : "") + t.name + " — " + NAME;
     var html = '<div class="phead"><a class="back" href="#/trades">' + icon("back") + " كل الأقسام</a>" +
-      "<h1><span class=\"ic\">" + t.icon + "</span> " + esc(t.name) + "</h1>" +
+      "<h1><span class=\"ic\">" + t.icon + "</span> " + esc(t.name) + (area ? " في " + esc(area) : "") + "</h1>" +
       "<p>" + esc(t.blurb || "") + " · " + esc(catName(t.cat)) + "</p></div>" +
       '<div class="chips" id="area-chips"></div>' +
       '<div class="sec" style="padding-top:8px"><div class="sec-h"><h2 id="trade-count">الصنايعية</h2>' +
       '<a href="#/search?trade=' + t.slug + '">بحث متقدم</a></div>' +
       '<div class="list" id="trade-list"><div class="skel"></div><div class="skel"></div></div></div>' +
+      '<div class="sec" id="area-links"><div class="sec-h"><h2>صنايعي ' + esc(t.name) + ' في منطقتك</h2></div>' +
+      '<div class="chips" style="padding:0;gap:6px;flex-wrap:wrap">' + AREA_FLAT.slice(0, 28).map(function (a) { return '<a class="chip" href="#/t/' + t.slug + '/' + encodeURIComponent(a) + '">' + esc(a) + "</a>"; }).join("") + "</div></div>" +
       '<div class="cta"><h3>مش لاقي اللي يناسبك؟</h3><p>ابعتلنا طلبك ونساعدك نوصل لصنايعي في ' + esc(t.name) + " في منطقتك.</p>" +
       '<a class="btn dark" href="#/search?trade=' + t.slug + '">ابعت طلب</a></div>';
     render(html, { tab: "grid" });
@@ -304,7 +309,7 @@
     qa("#area-chips .chip").forEach(function (b) {
       b.addEventListener("click", function () {
         var a = b.getAttribute("data-area");
-        location.hash = "#/t/" + t.slug + (a ? "?area=" + encodeURIComponent(a) : "");
+        location.hash = "#/t/" + t.slug + (a ? "/" + encodeURIComponent(a) : "");
       });
     });
 
@@ -351,6 +356,7 @@
           return '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="من شغل ' + esc(c.name) + '" loading="lazy"></a>';
         }).join("") + "</div>" : '<div class="note" style="margin-top:14px">لسه مفيش صور لأعمال سابقة على البروفايل.</div>') +
         "</div>" +
+        '<div class="sec"><div class="sec-h"><h2>آراء العملاء</h2></div><div id="revs"><div class="skel" style="height:60px"></div></div></div>' +
         '<div class="sec"><div class="sec-h"><h2>محتاج شغل ' + esc(tradeName(c.trade_slug)) + "؟</h2></div>" +
         '<p class="lead">انشر طلبك مرة واحدة، والصنايعية في قسم ' + esc(tradeName(c.trade_slug)) + " يبعتوا لك عروض بأسعارهم، وانت تختار.</p>" +
         '<a class="btn" href="#/new?trade=' + esc(c.trade_slug) + '">انشر طلب شغل</a>' +
@@ -362,6 +368,15 @@
           '<a class="iconbtn green" href="https://wa.me/2' + esc(String(c.phone).replace(/^0/, "")) + '" target="_blank" rel="noopener" aria-label="واتساب">' + icon("wa") + "</a>" : "") +
         "</div>";
       render(html, { noTabs: true });
+      rpc("san_reviews", { p_cid: c.id }).then(function (rd) {
+        var box = q("#revs"); if (!box) return;
+        var rv = (rd && rd.reviews) || [];
+        if (!rv.length) { box.innerHTML = '<div class="note">لسه محدش كتب رأي. التقييم بيتفتح بعد ما الشغل يخلص.</div>'; return; }
+        box.innerHTML = rv.slice(0, 12).map(function (v) {
+          return '<div class="acard" style="margin-bottom:8px"><div class="sm"><b>★ ' + nf(v.stars) + '</b> · ' + esc(v.trade_name || "") + ' · ' + ago(v.at) + '</div>' +
+            '<div style="margin-top:6px">' + esc(v.comment) + '</div></div>';
+        }).join("");
+      }).catch(function () { var b = q("#revs"); if (b) b.innerHTML = '<div class="note">مش قادر أجيب الآراء دلوقتي.</div>'; });
       var rb = q("#report-c");
       if (rb) rb.addEventListener("click", function () { openReport("craftsman", rb.getAttribute("data-id")); });
     }).catch(function () {
@@ -784,6 +799,7 @@
           (r.status === "chosen" ? '<button class="btn ghost" id="done-btn" style="margin-top:10px">تم الشغل وخلص</button>' : "") +
           (r.status === "done" && !r.rating ? '<div style="margin-top:14px"><b>قيّم الصنايعي</b><div class="chips" id="rate-stars" style="padding:0;margin-top:8px">' +
             [1, 2, 3, 4, 5].map(function (n) { return '<button type="button" class="chip" data-star="' + n + '">' + n + " ★</button>"; }).join("") + "</div>" +
+            '<textarea id="rate-text" placeholder="اكتب رأيك في الشغل (اختياري)" style="margin-top:10px"></textarea>' +
             '<button class="btn" id="rate-btn" style="margin-top:10px">ابعت التقييم</button></div>' : "") +
           (r.rating ? '<p class="hint">تقييمك: ' + nf(r.rating) + " ★ — شكرًا" : "") +
           "</div></div>" : "") +
@@ -838,7 +854,7 @@
       var rateBtn = q("#rate-btn");
       if (rateBtn) rateBtn.addEventListener("click", function () {
         if (!starsVal) { toast("اختار عدد النجوم", true); return; }
-        rpc("san_rate", { p_phone: phone, p_code: code, p_stars: starsVal, p_comment: "" }).then(function (rd) {
+        rpc("san_rate", { p_phone: phone, p_code: code, p_stars: starsVal, p_comment: (q("#rate-text") ? q("#rate-text").value.trim() : "") }).then(function (rd) {
           if (rd && rd.ok) { toast("شكرًا — تقييمك اتحفظ"); viewMy(P); } else toast("مش قادر أسجل التقييم", true);
         });
       });
@@ -893,13 +909,18 @@
       '<div class="statband" style="margin-top:4px"><div><b>' + nf(me.credits || 0) + "</b><span>رصيد عروض</span></div>" +
       "<div><b>" + (me.rating ? Number(me.rating).toFixed(1) : "—") + "</b><span>تقييمك</span></div>" +
       "<div><b>" + nf(me.reviews_count || 0) + "</b><span>عدد التقييمات</span></div></div>" +
+      (("Notification" in window && Notification.permission === "default") ? '<div class="note" style="margin:10px 14px 0">عايز يوصلك تنبيه على الموبايل أول ما ينزل طلب جديد؟ <button class="btn sm" id="notif-on" style="margin-top:6px">شغّل التنبيهات</button></div>' : "") +
       (me.verified === false ? '<div class="note" style="margin:10px 14px 0">رقمك لسه متوثّقش. ابعت واتساب من رقمك على 01208485732 وفيه الكود: <b>' + esc(me.verify_code || "—") + '</b> — <a href="https://wa.me/201208485732?text=' + encodeURIComponent("كود توثيق حسابي في صنايعي: " + (me.verify_code || "")) + '" target="_blank" rel="noopener" style="font-weight:800">ابعت دلوقتي</a></div>' : "") +
-      '<div class="abar">' + [["req", "طلبات مفتوحة"], ["offers", "عروضي"], ["credits", "الرصيد"], ["edit", "بياناتي"]].map(function (t) {
+      '<div class="abar">' + [["req", "طلبات مفتوحة"], ["offers", "عروضي"], ["credits", "الرصيد"], ["history", "سجلي"], ["edit", "بياناتي"]].map(function (t) {
         return '<button data-wt="' + t[0] + '" class="' + (tab === t[0] ? "on" : "") + '">' + t[1] + "</button>";
       }).join("") + "</div>" +
       '<div class="sec" style="padding-top:6px" id="wt-body"><div class="skel" style="height:100px"></div></div>';
     render(head, { noTabs: true });
 
+    var nb = q("#notif-on");
+    if (nb) nb.addEventListener("click", function () {
+      try { Notification.requestPermission().then(function (r) { if (r === "granted") { toast("تمام — هنبّهك على الطلبات الجديدة"); viewWork(); } }); } catch (e) { toast("مش قادر أشغل التنبيهات", true); }
+    });
     q("#lo").addEventListener("click", function () {
       localStorage.removeItem("san_tok");
       viewWork();
@@ -916,6 +937,15 @@
           return;
         }
         var rs = d.requests || [];
+        var lastSeen = Number(localStorage.getItem("san_seen_req") || 0);
+        var fresh = rs.filter(function (r) { return new Date(r.created_at).getTime() > lastSeen; }).length;
+        if (lastSeen && fresh) {
+          toast("فيه " + nf(fresh) + " طلب جديد في قسمك");
+          if ("Notification" in window && Notification.permission === "granted") {
+            try { new Notification(NAME + " — طلبات جديدة", { body: nf(fresh) + " طلب شغل جديد في قسمك", icon: "./icon-192.png" }); } catch (e) { }
+          }
+        }
+        localStorage.setItem("san_seen_req", String(Date.now()));
         if (!rs.length) { body.innerHTML = '<div class="empty"><b>مفيش طلبات مفتوحة في قسمك دلوقتي</b>أول ما حد ينشر طلب هيظهر هنا.</div>'; return; }
         body.innerHTML = rs.map(function (r) {
           return '<div class="acard"><div class="hd"><div><h4>' + esc(r.area || "") + " · " + esc(r.when_text || "") + "</h4>" +
@@ -1002,6 +1032,22 @@
           } else { btn.disabled = false; btn.textContent = "حفظ التعديلات"; toast("مش قادر أحفظ", true); }
         }).catch(function () { btn.disabled = false; btn.textContent = "حفظ التعديلات"; toast("مش قادر أحفظ", true); });
       });
+    }
+
+    if (tab === "history") {
+      rpc("san_credit_history", { p_token: tok() }).then(function (d) {
+        if (!d || !d.ok) { body.innerHTML = '<div class="empty"><b>مش قادر أجيب السجل</b>جرب تاني.</div>'; return; }
+        var os = d.orders || [];
+        var st = { pending: "مستني تأكيد", confirmed: "متأكد", done: "متأكد", rejected: "مرفوض" };
+        body.innerHTML = '<div class="acard"><h4 style="margin:0 0 6px">رصيدك دلوقتي: ' + nf(d.credits || 0) + ' عرض</h4>' +
+          '<div class="sm">استخدمت ' + nf(d.spent || 0) + ' عرض في طلبات فعلية.</div></div>' +
+          (os.length ? os.map(function (o) {
+            return '<div class="acard"><div class="hd"><div><h4>' + (o.kind === "featured" ? "تمييز الحساب" : "شحن رصيد") + ' · ' + nf(o.qty || 0) + ' عرض</h4>' +
+              '<div class="sm">' + ago(o.at) + (o.ref ? " · رقم العملية: " + esc(o.ref) : "") + '</div></div>' +
+              '<span class="chip' + (o.status === "confirmed" || o.status === "done" ? '' : ' accent') + '">' + (st[o.status] || esc(o.status)) + '</span></div>' +
+              '<div class="sm" style="margin-top:6px">المبلغ: ' + nf(o.amount || 0) + ' جنيه</div></div>';
+          }).join("") : '<div class="note">لسه مفيش عمليات دفع. لما تشحن رصيد، العملية هتظهر هنا بحالتها.</div>');
+      }).catch(function () { body.innerHTML = '<div class="empty"><b>مش قادر أجيب السجل</b>جرب تاني.</div>'; });
     }
 
     if (tab === "credits") {
@@ -1181,6 +1227,9 @@
           '<div class="sm">' + (c.phone ? '<a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>" : "من غير رقم") + " · " + ago(c.created_at) + "</div>" +
           '<div class="sm">رصيد: ' + nf(c.credits || 0) + " طلب" + (feat ? " · مميّز لحد " + new Date(c.featured_until).toLocaleDateString("ar-EG") : "") + "</div>" +
           (c.bio ? '<div class="sm" style="margin-top:5px">' + esc(String(c.bio).slice(0, 110)) + "</div>" : "") +
+          ((c.photos && c.photos.length) ? '<div class="gallery" style="margin-top:8px">' + c.photos.map(function (u) {
+            return '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="" loading="lazy"></a>';
+          }).join("") + "</div>" : '<div class="sm" style="margin-top:6px">مفيش صور مرفوعة</div>') +
           "</div></div>" +
           '<div class="acts">' +
           (c.status !== "approved" ? '<button class="btn sm green" data-approve="' + c.id + '">موافقة</button>' : "") +
@@ -1353,6 +1402,41 @@
     });
   }
 
+  /* ---------------- تثبيت التطبيق ---------------- */
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault(); window.__sanInstall = e;
+    var b = q("#install-btn"); if (b) b.style.display = "inline-flex";
+  });
+  function installApp() {
+    if (!window.__sanInstall) { toast("من قائمة المتصفح اختار «إضافة إلى الشاشة الرئيسية»"); return; }
+    window.__sanInstall.prompt();
+    window.__sanInstall = null;
+  }
+
+  /* ---------------- الشروط والخصوصية ---------------- */
+  function viewLegal(kind) {
+    var terms = '<div class="phead"><a class="back" href="#/">' + icon("back") + ' الرئيسية</a><h1>الشروط والأحكام</h1></div>' +
+      '<div class="sec"><div class="acard"><h4 style="margin:0 0 8px">الموقع دليل مش مقاول</h4>' +
+      '<p class="sm">' + esc(NAME) + ' بيوصل العميل بالصنايعي. الاتفاق والفلوس بينك وبين الصنايعي مباشرة، والموقع مش طرف في الشغل ومش بياخد عمولة على أي شغلانة.</p></div>' +
+      '<div class="acard"><h4 style="margin:0 0 8px">العروض والرصيد</h4>' +
+      '<p class="sm">الصنايعي بيبعت عرض على الطلب وده بيستهلك واحد من رصيده. أول عروض مجانية على حساب الموقع، وبعدها الرصيد بيتشحن بتحويل فودافون كاش والإدارة بتأكد العملية. الرصيد المستخدم في عرض مش بيرجع.</p></div>' +
+      '<div class="acard"><h4 style="margin:0 0 8px">الأمانة والتقييم</h4>' +
+      '<p class="sm">التقييم بيتفتح بعد ما الشغل يخلص بس، وتقييم واحد لكل شغلانة. أي نصب أو سلوك غير لائق بيتبلغ عنه والإدارة بتراجع وبتوقف الحساب لو ثبت.</p></div>' +
+      '<div class="acard"><h4 style="margin:0 0 8px">مسؤولية الأرقام</h4>' +
+      '<p class="sm">اكتب رقمك صح. الرقم بيتستخدم لتأكيد حسابك وللتواصل بخصوص طلباتك، وتوثيق رقم الصنايعي بيتم على واتساب.</p></div></div>';
+    var priv = '<div class="phead"><a class="back" href="#/">' + icon("back") + ' الرئيسية</a><h1>الخصوصية</h1></div>' +
+      '<div class="sec"><div class="acard"><h4 style="margin:0 0 8px">بنجمع إيه</h4>' +
+      '<p class="sm">الاسم، رقم الموبايل، المنطقة، الحرفة، والصور اللي انت بترفعها. بيانات الطلب: الحرفة والمنطقة والتفاصيل اللي بتكتبها.</p></div>' +
+      '<div class="acard"><h4 style="margin:0 0 8px">مين بيشوف إيه</h4>' +
+      '<p class="sm">الصنايعي بيشوف تفاصيل الطلب من غير اسمك أو رقمك. رقمك مش بيظهر لحد غير لما انت تختار عرض صنايعي، وساعتها رقمه هو اللي بيظهر لك.</p></div>' +
+      '<div class="acard"><h4 style="margin:0 0 8px">مش بنبيع بياناتك</h4>' +
+      '<p class="sm">مفيش بيع أو تأجير لبياناتك لأي حد. البيانات محفوظة عندنا على قاعدة بيانات مستضافة، والوصول ليها محدود.</p></div>' +
+      '<div class="acard"><h4 style="margin:0 0 8px">حذف حسابك</h4>' +
+      '<p class="sm">تقدر تطلب حذف حسابك وبياناتك في أي وقت من <a href="https://wa.me/201208485732" target="_blank" rel="noopener">واتساب</a> وهنشيلها.</p></div></div>';
+    document.title = (kind === "privacy" ? "الخصوصية" : "الشروط والأحكام") + " — " + NAME;
+    render(kind === "privacy" ? priv : terms, { noTabs: true });
+  }
+
   /* ---------------- الراوتر ---------------- */
   function route() {
     var h = location.hash.replace(/^#/, "") || "/";
@@ -1362,7 +1446,7 @@
     var seg = path.split("/").filter(Boolean);
     if (!seg.length) return viewHome();
     switch (seg[0]) {
-      case "t": return viewTrade(seg[1], P);
+      case "t": return viewTrade(seg[1], seg[2] ? new URLSearchParams("area=" + decodeURIComponent(seg[2])) : P);
       case "c": return viewProfile(seg[1]);
       case "trades": return viewTrades();
       case "search": return viewSearch(P);
@@ -1373,6 +1457,8 @@
       case "my": return viewMy(P);
       case "work": return viewWork(P);
       case "admin": return S.pin ? loadAdmin() : pinGate();
+      case "terms": return viewLegal("terms");
+      case "privacy": return viewLegal("privacy");
       default: return viewHome();
     }
   }
