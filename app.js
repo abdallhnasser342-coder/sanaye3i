@@ -735,7 +735,11 @@
 
       qa("[data-pick]").forEach(function (b) {
         b.addEventListener("click", function () {
-          if (!confirm("تختار الصنايعي ده؟ بعد كده رقمه يظهر لك، والعروض التانية بتتقفل.")) return;
+          if (b.getAttribute("data-armed") !== "1") {
+            b.setAttribute("data-armed", "1");
+            b.textContent = "متأكد؟ دوس تاني";
+            return;
+          }
           rpc("san_pick_offer", { p_phone: phone, p_code: code, p_offer: b.getAttribute("data-pick") }).then(function (pd) {
             if (pd && pd.ok) { toast("اتختار — رقمه ظهر تحت"); viewMy(P); }
             else toast("مش قادر أختار، جرب تاني", true);
@@ -745,7 +749,6 @@
 
       var doneBtn = q("#done-btn");
       if (doneBtn) doneBtn.addEventListener("click", function () {
-        if (!confirm("تأكيد إن الشغل خلص؟")) return;
         rpc("san_mark_done", { p_phone: phone, p_code: code }).then(function (dd) {
           if (dd && dd.ok) { toast("تم — قيّم الصنايعي دلوقتي"); viewMy(P); } else toast("مش قادر أسجل، جرب تاني", true);
         });
