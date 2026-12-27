@@ -724,7 +724,37 @@
     render('<div class="sec"><div class="skel" style="height:120px"></div></div>', { noTabs: true });
     rpc("san_my_request", { p_phone: phone, p_code: code }).then(function (d) {
       if (!d || !d.ok) {
-        render('<div class="empty" style="margin:40px 16px"><b>مش لاقي الطلب</b>اتأكد من الرقم والكود.<a class="btn ghost" href="#/my" style="display:inline-flex">جرب تاني</a></div>', { noTabs: true });
+        try { localStorage.removeItem("san_my"); } catch (e) { }
+        render('<div class="phead"><a class="back" href="#/">' + icon("back") + " الرئيسية</a><h1>طلبي</h1>" +
+          "<p>ادخل رقمك والكود اللي ظهر لك بعد نشر الطلب، أو استرجع طلباتك بالرقم السري.</p></div>" +
+          '<div class="sec"><form id="my-form2" class="pcard" style="margin:0">' +
+          '<label class="field"><span>رقم الموبايل</span><input name="phone" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+          '<label class="field"><span>كود الطلب</span><input name="code" placeholder="مثال: A1B2C3" style="letter-spacing:3px"></label>' +
+          '<button class="btn" type="submit">افتح الطلب</button></form>' +
+          '<div class="sec-h" style="margin-top:18px"><h2 style="font-size:15px">ضاع الكود؟</h2></div>' +
+          '<form id="lost2" class="pcard" style="margin:0">' +
+          '<label class="field"><span>رقم موبايلك</span><input name="phone" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+          '<label class="field"><span>الرقم السري اللي حطيته للطلب</span><input name="pin" inputmode="numeric" placeholder="٤ أرقام"></label>' +
+          '<button class="btn ghost" type="submit">هات طلباتي</button></form>' +
+          '<div id="lost-list2" style="margin-top:12px"></div></div>', { noTabs: true });
+        q("#my-form2").addEventListener("submit", function (ev) {
+          ev.preventDefault(); var f = ev.target;
+          location.hash = "#/my?code=" + encodeURIComponent(f.code.value.trim()) + "&phone=" + encodeURIComponent(f.phone.value.trim());
+        });
+        q("#lost2").addEventListener("submit", function (ev) {
+          ev.preventDefault(); var f = ev.target, box = q("#lost-list2");
+          box.innerHTML = '<div class="skel" style="height:60px"></div>';
+          rpc("san_requests_by_phone", { p_phone: f.phone.value.trim(), p_pin: f.pin.value.trim() }).then(function (dd) {
+            var rs = (dd && dd.requests) || [];
+            if (!rs.length) { box.innerHTML = '<div class="empty"><b>مفيش طلبات بالرقم والرقم السري دول</b></div>'; return; }
+            box.innerHTML = '<div class="list">' + rs.map(function (r) {
+              return '<a class="ccard" href="#/my?code=' + encodeURIComponent(r.code) + "&phone=" + encodeURIComponent(f.phone.value.trim()) + '">' +
+                '<div class="body"><h3>' + tradeIcon(r.trade_slug) + " " + esc(tradeName(r.trade_slug)) + "</h3>" +
+                '<div class="meta"><span>' + esc(r.area || "") + "</span></div></div>" +
+                '<span class="chip">' + esc(r.code) + "</span></a>";
+            }).join("") + "</div>";
+          }).catch(function () { box.innerHTML = '<div class="empty"><b>مش قادر أجيب الطلبات</b></div>'; });
+        });
         return;
       }
       try { localStorage.setItem("san_my", JSON.stringify({ phone: phone, code: code })); } catch (e) { }
