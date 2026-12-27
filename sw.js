@@ -1,5 +1,5 @@
 /* صنايعي — service worker */
-var CACHE = 'san-v2';
+var CACHE = 'san-v3';
 var SHELL = ['./','./index.html','./styles.css','./app.js','./data.js','./config.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 
 self.addEventListener('install', function(e){
