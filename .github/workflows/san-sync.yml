@@ -1,0 +1,30 @@
+name: san-sync
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'app.js'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: "!contains(github.event.head_commit.message, '[skip-sync]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: pull app.js from storage
+        run: |
+          set -e
+          curl -fsSL "https://vkwkrmvnfskxltvidrut.supabase.co/storage/v1/object/public/san-deploy/app.js" -o app.js.new
+          test -s app.js.new
+          grep -q "SAN_CONFIG" app.js.new || { echo "downloaded file is not the app"; exit 1; }
+          mv app.js.new app.js
+          git config user.name "san-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add app.js
+          git commit -m "sync app.js from storage [skip-sync]" || echo "nothing to commit"
+          git push
