@@ -130,6 +130,7 @@
       '<a class="brand" href="#/"><span class="mark">ص</span><span>' + esc(NAME) + "</span></a>" +
       '<span class="spacer"></span>' +
       '<a class="tb-btn" href="#/search">' + icon("search") + "<span>ابحث</span></a>" +
+      '<a class="tb-btn" href="#/account">طلباتي</a>' +
       '<a class="tb-btn solid" href="#/join">سجّل كصنايعي</a>' +
       "</div></header>";
   }
@@ -138,6 +139,7 @@
       ["#/", "home", "الرئيسية"],
       ["#/trades", "grid", "الأقسام"],
       ["#/new", "search", "اطلب شغل"],
+      ["#/account", "list", "طلباتي"],
       ["#/work", "user", "حسابي"]
     ];
     return items.map(function (it) {
@@ -637,6 +639,7 @@
   function viewNew(P) {
     document.title = "انشر طلب شغل — " + NAME;
     var tsel = (P && P.get("trade")) || "";
+    var signedIn = !!custTok();
     var html = '<div class="phead"><a class="back" href="#/">' + icon("back") + " الرئيسية</a>" +
       "<h1>انشر طلب شغل</h1><p>اكتب اللي محتاجه، والصنايعية في القسم يبعتوا لك عروض. رقمك مش بيظهر لحد.</p></div>" +
       '<div class="sec"><form id="new-form" class="pcard" style="margin:0">' +
@@ -648,8 +651,9 @@
       '<div class="chips" style="padding:0;gap:7px" id="when-chips">' + whenChips() + "</div></div>" +
       '<label class="field"><span>الميزانية (اختياري)</span><input name="budget" placeholder="مثال: لحد 2000 جنيه"></label>' +
       '<label class="field"><span>تفاصيل الشغل</span><textarea name="details" required placeholder="اكتب: ايه الشغل، المقاسات أو العدد، وأي حاجة مهمة"></textarea></label>' +
-      '<label class="field"><span>اسمك (مش بيظهر للصنايعية)</span><input name="name" placeholder="اسمك الأول"></label>' +
-      '<label class="field"><span>رقم موبايلك</span><input name="phone" required inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+      (signedIn ? '<div class="note">الطلب هيتحط على حسابك، وتقدر تتابع العروض من «طلباتي».</div>' :
+        '<label class="field"><span>اسمك (مش بيظهر للصنايعية)</span><input name="name" placeholder="اسمك الأول"></label>' +
+        '<label class="field"><span>رقم موبايلك</span><input name="phone" required inputmode="tel" placeholder="01xxxxxxxxx"></label>') +
       '<label class="field"><span>رقم سري للطلب (٤ أرقام)</span><input name="pin" required inputmode="numeric" placeholder="بترجع بيه للطلب لو ضاع الكود"></label>' +
       '<div class="note">رقمك بيوصل للإدارة، وبيظهر بس للصنايعي اللي تختاره انت.</div>' +
       '<div id="new-err"></div>' +
@@ -668,24 +672,24 @@
     q("#new-form").addEventListener("submit", function (e) {
       e.preventDefault();
       var f = e.target, btn = f.querySelector("button[type=submit]"), err = q("#new-err");
-      var phone = f.phone.value.trim(), details = f.details.value.trim();
-      if (!/^01[0125][0-9]{8}$/.test(phone)) { err.innerHTML = '<p class="err">رقم الموبايل مش مظبوط — 11 رقم يبدأ ب 010 أو 011 أو 012 أو 015</p>'; return; }
+      var phone = f.phone ? f.phone.value.trim() : "", details = f.details.value.trim();
+      if (!signedIn && !/^01[0125][0-9]{8}$/.test(phone)) { err.innerHTML = '<p class="err">رقم الموبايل مش مظبوط — 11 رقم يبدأ ب 010 أو 011 أو 012 أو 015</p>'; return; }
       if (details.length < 10) { err.innerHTML = '<p class="err">اكتب تفاصيل الشغل شوية أكتر</p>'; return; }
       if (!f.area.value || f.area.value === "أخرى") { err.innerHTML = '<p class="err">اختار المنطقة من القايمة</p>'; return; }
       err.innerHTML = ""; btn.disabled = true; btn.textContent = "بيتنشر…";
       var apin = (f.pin.value || "").trim();
       if (apin.length < 4) { err.innerHTML = '<p class="err">اختار رقم سري ٤ أرقام للطلب</p>'; return; }
-      rpc("san_post_request", {
-        p_trade: f.trade.value, p_area: f.area.value, p_when: when, p_budget: f.budget.value.trim(),
-        p_details: details, p_phone: phone, p_name: f.name.value.trim(), p_access_pin: apin
-      }).then(function (d) {
+      var postCall = custTok()
+        ? rpc("san_post_request_cust", { p_token: custTok(), p_trade: f.trade.value, p_area: f.area.value, p_when: when, p_budget: f.budget.value.trim(), p_details: details, p_access_pin: apin })
+        : rpc("san_post_request", { p_trade: f.trade.value, p_area: f.area.value, p_when: when, p_budget: f.budget.value.trim(), p_details: details, p_phone: phone, p_name: f.name.value.trim(), p_access_pin: apin });
+      postCall.then(function (d) {
         if (!d || !d.ok) throw new Error((d && d.error) || "fail");
         try { localStorage.setItem("san_my", JSON.stringify({ phone: phone, code: d.code })); } catch (x) { }
         notifyCraftsmen(d.code);
         render('<div class="ok-wrap"><div class="big">✓</div><h1>طلبك اتنشر</h1>' +
           "<p>الصنايعية في القسم هيشوفوا الطلب ويبعتوا عروض. احتفظ بالكود ده عشان تفتح الطلب وتشوف العروض.</p>" +
           '<div style="font-size:30px;font-weight:900;letter-spacing:5px;background:#fff;border:1.5px dashed #e3c9a8;border-radius:16px;padding:14px;margin:0 auto 16px;max-width:260px">' + esc(d.code) + "</div>" +
-          '<a class="btn" href="#/my?code=' + esc(d.code) + "&phone=" + esc(phone) + '" style="max-width:300px;margin:0 auto">شوف العروض</a>' +
+          '<a class="btn" href="' + (custTok() ? "#/account" : "#/my?code=" + esc(d.code) + "&phone=" + esc(phone)) + '" style="max-width:300px;margin:0 auto">شوف العروض</a>' +
           '<div style="height:10px"></div><a class="btn ghost" href="#/" style="max-width:300px;margin:0 auto">الرئيسية</a></div>', { noTabs: true });
       }).catch(function () {
         btn.disabled = false; btn.textContent = "انشر الطلب";
@@ -1471,6 +1475,170 @@
     render(kind === "privacy" ? priv : terms, { noTabs: true });
   }
 
+  /* ---------------- حساب العميل ---------------- */
+  function custTok() { return localStorage.getItem("san_cust") || ""; }
+  function custSet(t) { try { localStorage.setItem("san_cust", t); } catch (e) { } }
+
+  function viewCustAuth(mode) {
+    var isUp = mode === "signup";
+    document.title = (isUp ? "حساب جديد" : "دخول") + " — " + NAME;
+    render('<div class="phead"><a class="back" href="#/">' + icon("back") + ' الرئيسية</a><h1>' + (isUp ? "حساب جديد" : "دخول") + "</h1>" +
+      "<p>" + (isUp ? "سجّل مرة واحدة، وبعدها كل طلباتك وعروضها في مكان واحد." : "ادخل برقمك والرقم السري.") + "</p></div>" +
+      '<div class="sec"><form id="ca-form" class="pcard" style="margin:0">' +
+      (isUp ? '<label class="field"><span>اسمك</span><input name="name" placeholder="مثال: أحمد"></label>' : "") +
+      '<label class="field"><span>رقم الموبايل</span><input name="phone" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+      '<label class="field"><span>الرقم السري</span><input name="pin" type="password" inputmode="numeric" placeholder="٤ أرقام على الأقل"></label>' +
+      '<div id="ca-err"></div><button class="btn" type="submit">' + (isUp ? "اعمل حساب" : "دخول") + "</button></form>" +
+      '<p class="hint" style="text-align:center;margin-top:12px">' + (isUp ? 'عندك حساب؟ <a href="#/signin">ادخل</a>' : 'لسه جديد؟ <a href="#/signup">اعمل حساب</a>') + "</p>" +
+      '<p class="hint" style="text-align:center">مش عايز حساب؟ <a href="#/new">انشر طلبك بالكود</a></p></div>', { noTabs: true });
+
+    q("#ca-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var f = e.target, err = q("#ca-err"), btn = f.querySelector("button");
+      var phone = f.phone.value.trim(), pin = f.pin.value.trim(), nm = isUp ? (f.name.value || "").trim() : "";
+      if (!/^01[0125][0-9]{8}$/.test(phone)) { err.innerHTML = '<p class="err">رقم الموبايل مش مظبوط — 11 رقم يبدأ ب 010 أو 011 أو 012 أو 015</p>'; return; }
+      if (pin.length < 4) { err.innerHTML = '<p class="err">الرقم السري ٤ أرقام على الأقل</p>'; return; }
+      err.innerHTML = ""; btn.disabled = true; btn.textContent = "لحظة…";
+      var call = isUp ? rpc("san_cust_register", { p_name: nm, p_phone: phone, p_pin: pin })
+        : rpc("san_cust_login", { p_phone: phone, p_pin: pin });
+      call.then(function (d) {
+        btn.disabled = false; btn.textContent = isUp ? "اعمل حساب" : "دخول";
+        if (!d || !d.ok) {
+          var m = { exists: "الرقم ده معمول بيه حساب قبل كده — ادخل بدل ما تعمل حساب", no_user: "مفيش حساب بالرقم ده", pin: "الرقم السري غلط", phone: "الرقم مش مظبوط" };
+          err.innerHTML = '<p class="err">' + (m[d && d.error] || "حصلت مشكلة، جرب تاني") + "</p>";
+          return;
+        }
+        custSet(d.token);
+        toast(isUp ? "أهلاً بيك" : "أهلاً بيك تاني");
+        location.hash = "#/account";
+      }).catch(function () {
+        btn.disabled = false; btn.textContent = isUp ? "اعمل حساب" : "دخول";
+        err.innerHTML = '<p class="err">مش قادر أتصل، جرب تاني</p>';
+      });
+    });
+  }
+
+  function viewAccount() {
+    document.title = "طلباتي — " + NAME;
+    if (!custTok()) { location.hash = "#/signin"; return; }
+    render('<div class="sec"><div class="skel" style="height:120px"></div></div>', { noTabs: true });
+    rpc("san_cust_me", { p_token: custTok() }).then(function (d) {
+      if (!d || !d.ok) { localStorage.removeItem("san_cust"); location.hash = "#/signin"; return; }
+      S.custPhone = d.phone;
+      accountRender(d);
+    }).catch(function () {
+      render('<div class="empty" style="margin:40px 16px"><b>مش قادر أفتح حسابك</b>جرب تاني.</div>', { noTabs: true });
+    });
+  }
+
+  function accountRequestCard(r) {
+    var offers = r.offers || [];
+    var chosen = null;
+    offers.forEach(function (o) { if (o.id === r.chosen_offer) chosen = o; });
+    var st = { open: "مفتوح", offers: "فيه عروض", chosen: "اتختار", done: "خلص", cancelled: "ملغي" };
+    return '<div class="acard" data-req="' + esc(r.code) + '"><div class="hd"><div><h4>' + tradeIcon(r.trade_slug) + " " + esc(tradeName(r.trade_slug)) + " · " + esc(r.area || "") + "</h4>" +
+      '<div class="sm">' + esc(r.when_text || "") + " · " + ago(r.created_at) + " · كود " + esc(r.code || "") + "</div></div>" +
+      '<span class="chip' + (r.status === "open" || r.status === "offers" ? " accent" : "") + '">' + (st[r.status] || esc(r.status)) + "</span></div>" +
+      '<div class="sm" style="margin-top:8px;background:#fdf7ee;padding:9px;border-radius:11px">' + esc(r.details || "") + "</div>" +
+      '<div class="sm" style="margin-top:8px"><b>' + nf(offers.length) + "</b> عرض</div>" +
+      (offers.length ? '<div style="margin-top:8px">' + offers.map(function (o) {
+        var isChosen = r.chosen_offer === o.id;
+        return '<div style="border:1px solid ' + (isChosen ? "#e5612a" : "#eee") + ';border-radius:12px;padding:9px;margin-top:7px">' +
+          '<div class="sm" style="font-weight:800">' + esc(o.name) + (isChosen ? " ✓" : "") + "</div>" +
+          '<div class="sm">' + stars(o.rating, o.reviews_count) + " · " + esc(o.area || "") + "</div>" +
+          '<div class="sm" style="font-weight:900;color:#0e2230;margin-top:4px">' + (o.price ? nf(o.price) + " جنيه" : "سعر بالاتفاق") + (o.when_text ? " · " + esc(o.when_text) : "") + "</div>" +
+          (o.note ? '<div class="sm" style="margin-top:4px">' + esc(o.note) + "</div>" : "") +
+          (r.chosen_offer === null ? '<button class="btn sm dark" data-pick="' + o.id + '" data-code="' + esc(r.code) + '" style="margin-top:7px">اختار ده</button>' : "") +
+          "</div>";
+      }).join("") + "</div>" : "") +
+      (chosen && chosen.phone ? '<div class="sm" style="margin-top:9px">رقم ' + esc(chosen.name) + ': <a href="tel:' + esc(chosen.phone) + '" style="font-weight:900">' + esc(chosen.phone) + "</a></div>" +
+        '<div class="acts" style="margin-top:8px"><a class="btn sm green" href="https://wa.me/2' + esc(String(chosen.phone).replace(/^0/, "")) + '" target="_blank" rel="noopener">واتساب</a>' +
+        (r.status === "chosen" ? '<button class="btn sm ghost" data-done="' + esc(r.code) + '">تم الشغل وخلص</button>' : "") + "</div>" : "") +
+      (r.status === "done" && !r.rating ? '<div style="margin-top:10px"><div class="sm" style="font-weight:800">قيّم الشغل</div><div class="chips" style="padding:0;gap:6px;margin-top:6px">' +
+        [1, 2, 3, 4, 5].map(function (n) { return '<button type="button" class="chip" data-accstar="' + n + '" data-code="' + esc(r.code) + '">' + n + " ★</button>"; }).join("") + "</div>" +
+        '<textarea data-acctext="' + esc(r.code) + '" placeholder="اكتب رأيك في الشغل (اختياري)" style="margin-top:8px"></textarea>' +
+        '<button class="btn sm" data-accrate="' + esc(r.code) + '" style="margin-top:8px">ابعت التقييم</button></div>' : "") +
+      (r.rating ? '<div class="sm" style="margin-top:8px">تقييمك: ★ ' + nf(r.rating) + (r.rating_comment ? " — " + esc(r.rating_comment) : "") + "</div>" : "") +
+      ((r.status === "open" || r.status === "offers") ? '<div class="acts" style="margin-top:8px"><button class="btn sm ghost" data-cancel="' + esc(r.code) + '">إلغاء الطلب</button></div>' : "") +
+      "</div>";
+  }
+
+  function accountRender(me) {
+    var rs = me.requests || [];
+    var html = '<div class="phead" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">' +
+      '<div><h1 style="font-size:20px">' + esc(me.name || "حسابي") + "</h1><p>" + esc(me.phone || "") + "</p></div>" +
+      '<button class="btn sm ghost" id="cust-out">خروج</button></div>' +
+      '<div class="sec" style="padding-top:6px"><a class="btn" href="#/new">اطلب شغل جديد</a></div>' +
+      '<div class="sec"><div class="sec-h"><h2>طلباتي (' + nf(rs.length) + ")</h2></div>" +
+      (rs.length ? rs.map(accountRequestCard).join("") :
+        '<div class="empty"><b>لسه مفيش طلبات</b>اطلب شغل، وأول ما الصنايعية يبعتوا عروض هتلاقيها هنا.</div>') +
+      "</div>" +
+      '<div class="sec"><div class="sec-h"><h2>عندك طلب قديم بالكود؟</h2></div>' +
+      '<form id="claim-form" class="pcard" style="margin:0">' +
+      '<label class="field"><span>كود الطلب</span><input name="code" placeholder="مثال: A1B2C3" style="letter-spacing:3px"></label>' +
+      '<label class="field"><span>الرقم السري بتاع الطلب</span><input name="pin" inputmode="numeric" placeholder="٤ أرقام"></label>' +
+      '<div id="claim-err"></div><button class="btn ghost" type="submit">اربط الطلب بحسابي</button></form></div>' +
+      '<div style="height:80px"></div>';
+    render(html, { noTabs: true });
+
+    q("#cust-out").addEventListener("click", function () {
+      localStorage.removeItem("san_cust");
+      toast("خرجت من حسابك");
+      location.hash = "#/";
+    });
+
+    q("#claim-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var f = e.target;
+      rpc("san_cust_claim", { p_token: custTok(), p_code: f.code.value.trim(), p_access_pin: f.pin.value.trim() }).then(function (d) {
+        if (d && d.ok) { toast("تم — الطلب بقى في حسابك"); viewAccount(); }
+        else q("#claim-err").innerHTML = '<p class="err">' + (d && d.error === "pin" ? "الرقم السري غلط" : "مش لاقي طلب بالكود ده على رقمك") + "</p>";
+      });
+    });
+
+    var starPick = {};
+    qa("[data-accstar]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var code = b.getAttribute("data-code");
+        starPick[code] = parseInt(b.getAttribute("data-accstar"), 10);
+        qa('[data-accstar][data-code="' + code + '"]').forEach(function (x) { x.classList.remove("on"); });
+        b.classList.add("on");
+      });
+    });
+    qa("[data-accrate]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var code = b.getAttribute("data-accrate");
+        if (!starPick[code]) { toast("اختار عدد النجوم الأول", true); return; }
+        var ta = q('[data-acctext="' + code + '"]');
+        rpc("san_rate", { p_phone: S.custPhone, p_code: code, p_stars: starPick[code], p_comment: ta ? ta.value.trim() : "" }).then(function (d) {
+          if (d && d.ok) { toast("شكرًا — تقييمك اتحفظ"); viewAccount(); } else toast("مش قادر أسجل التقييم", true);
+        });
+      });
+    });
+    qa("[data-pick]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (b.getAttribute("data-armed") !== "1") { b.setAttribute("data-armed", "1"); b.textContent = "متأكد؟ دوس تاني"; return; }
+        rpc("san_pick_offer", { p_phone: S.custPhone, p_code: b.getAttribute("data-code"), p_offer: b.getAttribute("data-pick") }).then(function (d) {
+          if (d && d.ok) { toast("اتختار — رقم الصنايعي ظهر"); viewAccount(); } else toast("مش قادر أختار، جرب تاني", true);
+        });
+      });
+    });
+    qa("[data-done]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        rpc("san_mark_done", { p_phone: S.custPhone, p_code: b.getAttribute("data-done") }).then(function (d) {
+          if (d && d.ok) { toast("تم — قيّم الصنايعي دلوقتي"); viewAccount(); } else toast("مش قادر أسجل، جرب تاني", true);
+        });
+      });
+    });
+    qa("[data-cancel]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        rpc("san_cancel_request", { p_phone: S.custPhone, p_code: b.getAttribute("data-cancel") }).then(function (d) {
+          if (d && d.ok) { toast("اتلغى الطلب"); viewAccount(); } else toast("مش قادر ألغي", true);
+        });
+      });
+    });
+  }
+
   /* ---------------- الراوتر ---------------- */
   function route() {
     var h = location.hash.replace(/^#/, "") || "/";
@@ -1491,6 +1659,9 @@
       case "my": return viewMy(P);
       case "work": return viewWork(P);
       case "admin": return S.pin ? loadAdmin() : pinGate();
+      case "account": return viewAccount();
+      case "signin": return viewCustAuth("signin");
+      case "signup": return viewCustAuth("signup");
       case "terms": return viewLegal("terms");
       case "privacy": return viewLegal("privacy");
       default: return viewHome();
